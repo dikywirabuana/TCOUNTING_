@@ -1,0 +1,150 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'diqwae@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedSuperAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAccountAccess(data) {
+      return data.keys().hasAll(['userId', 'email', 'name', 'status', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'name', 'photoURL', 'status', 'role', 'createdAt', 'updatedAt', 'decidedAt'])
+        && isValidId(data.userId)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && (!data.keys().hasAny(['photoURL']) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && data.status is string
+        && data.status in ['pending', 'active', 'rejected']
+        && data.role is string
+        && data.role in ['user', 'super_admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!data.keys().hasAny(['decidedAt']) || data.decidedAt == null || data.decidedAt is timestamp);
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['userId', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'email', 'role', 'createdAt'])
+        && isValidId(data.userId)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.role == 'super_admin'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection: accountAccess ---
+    match /accountAccess/{userId} {
+      // PII isolation: users can only read their own record; super admin can read any
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.userId is string;
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && request.auth.token.email is string
+        && isValidAccountAccess(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().email == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedSuperAdmin()
+            && incoming().status == 'active'
+            && incoming().role == 'super_admin')
+          || (incoming().status == 'pending'
+            && incoming().role == 'user'
+            && (!incoming().keys().hasAny(['decidedAt']) || incoming().decidedAt == null))
+        );
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidAccountAccess(incoming())
+        && incoming().userId == existing().userId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Super Admin can review, approve, reject, or update status/role
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role', 'decidedAt', 'updatedAt', 'name', 'photoURL'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['decidedAt']) || incoming().decidedAt == request.time))
+          ||
+          // Tier 2: Owner updating own non-privileged profile fields
+          (isOwner(userId)
+            && incoming().status == existing().status
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'updatedAt']))
+          ||
+          // Bootstrapped Super Admin ensuring own active super_admin record
+          (isOwner(userId)
+            && isBootstrappedSuperAdmin()
+            && incoming().status == 'active'
+            && incoming().role == 'super_admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'status', 'role', 'decidedAt', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection: admins ---
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.userId is string;
+
+      allow create: if isValidId(userId)
+        && isBootstrappedSuperAdmin()
+        && isOwner(userId)
+        && isValidAdminMarker(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().email == request.auth.token.email.lower()
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}

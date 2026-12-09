@@ -1,0 +1,11 @@
+.connection-meter{margin-top:10px;border:1px solid #1b3942;background:#08171c;border-radius:12px;min-height:58px;padding:10px 14px;display:flex;align-items:center;gap:12px;color:#8ca5ad}
+.connection-meter small{display:block;font-size:9px;font-weight:800;letter-spacing:.12em}
+.connection-meter strong{display:block;font-size:15px;color:#dcebea}
+.connection-meter>span{margin-left:auto;font-size:12px;font-weight:700}
+.signal-bars{height:26px;display:flex;align-items:flex-end;gap:3px}
+.signal-bars i{width:5px;border-radius:3px;background:#28444c}
+.signal-bars i:nth-child(1){height:7px}.signal-bars i:nth-child(2){height:12px}.signal-bars i:nth-child(3){height:18px}.signal-bars i:nth-child(4){height:25px}
+.connection-meter.good{border-color:#1d654e}.connection-meter.good .signal-bars i{background:#35d59f}.connection-meter.good strong{color:#46e5ae}
+.connection-meter.fair{border-color:#665525}.connection-meter.fair .signal-bars i:nth-child(-n+3){background:#e8bd45}.connection-meter.fair strong{color:#f0c957}
+.connection-meter.poor,.connection-meter.offline{border-color:#6b2938}.connection-meter.poor .signal-bars i:first-child{background:#ff7185}.connection-meter.offline .signal-bars i{background:#642b37}.connection-meter.poor strong,.connection-meter.offline strong{color:#ff8293}
+@media(max-width:640px){.connection-meter{align-items:flex-start;flex-wrap:wrap}.connection-meter>span{width:100%;margin-left:38px}}

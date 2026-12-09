@@ -21,7 +21,7 @@ import { connectVideoPlayer } from "@/lib/vision/stream-player";
 import { useVision } from "@/lib/vision/store";
 import { readWallUi, writeWallUi } from "@/lib/vision/wall-ui";
 import type { Camera } from "@/lib/vision/types";
-import { cameraMatchesQuery, groupCamerasByProvince } from "@/lib/vision/regions";
+import { cameraMatchesQuery, groupCamerasForExplorer } from "@/lib/vision/regions";
 
 const LAYOUTS = [1, 4, 9, 16, 25] as const;
 const MAX_WALL = 32;
@@ -255,8 +255,8 @@ export function VideoWall({
   const [query, setQuery] = useState("");
   const [selectedSlot, setSelectedSlot] = useState(0);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    jabar: true,
     banten: true,
+    nasional: false,
   });
   const [fullscreen, setFullscreen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -286,7 +286,11 @@ export function VideoWall({
   const liveIds = new Set(pageIds.filter((id): id is number => id != null));
 
   const filtered = cameras.filter((camera) => cameraMatchesQuery(camera, query));
-  const grouped = groupCamerasByProvince(filtered);
+  const explorer = groupCamerasForExplorer(filtered);
+  const allGroups = [
+    ...(explorer.banten ? [explorer.banten] : []),
+    ...(explorer.nasional ? explorer.nasional.provinces : []),
+  ];
   const searching = query.trim().length > 0;
 
   function turnOffAi(cameraId: number) {
@@ -376,12 +380,18 @@ export function VideoWall({
     }
   }
 
+  function resolveGroupItems(groupId: string): Camera[] {
+    if (groupId === "nasional") return explorer.nasional?.items ?? [];
+    for (const province of allGroups) {
+      if (province.id === groupId) return province.items;
+      const city = province.cities.find((c) => c.id === groupId);
+      if (city) return city.items;
+    }
+    return [];
+  }
+
   function toggleGroup(groupId: string) {
-    const items = grouped.flatMap((province) =>
-      province.id === groupId
-        ? province.items
-        : province.cities.find((city) => city.id === groupId)?.items ?? [],
-    );
+    const items = resolveGroupItems(groupId);
     if (!items.length) return;
     const allOn = items.every((camera) => shownIds.has(camera.id));
     if (allOn) {
@@ -402,11 +412,7 @@ export function VideoWall({
   }
 
   function fillGroup(groupId: string) {
-    const group =
-      grouped.find((province) => province.id === groupId)?.items ??
-      grouped.flatMap((province) =>
-        province.cities.find((city) => city.id === groupId)?.items ?? [],
-      );
+    const group = resolveGroupItems(groupId);
     if (!group.length) return;
     const next = group.slice(0, MAX_WALL).map((camera) => camera.id);
     const keep = new Set(next);
@@ -593,7 +599,8 @@ export function VideoWall({
               </small>
             </h2>
             <div className="ivms-tree" data-testid="ivms-tree">
-              {grouped.map((group) => {
+              {explorer.banten && (() => {
+                const group = explorer.banten;
                 const open = searching || Boolean(openGroups[group.id]);
                 const checkedCount = group.items.filter((camera) =>
                   shownIds.has(camera.id),
@@ -629,7 +636,7 @@ export function VideoWall({
                           if (el) el.indeterminate = someOn;
                         }}
                         onChange={() => toggleGroup(group.id)}
-                        aria-label={`Tampilkan semua ${group.label}`}
+                        aria-label={`Tampilkan semua Provinsi ${group.label}`}
                       />
                       <button
                         type="button"
@@ -643,7 +650,7 @@ export function VideoWall({
                         onDoubleClick={() => fillGroup(group.id)}
                       >
                         <Folder size={13} />
-                        <span>{group.label}</span>
+                        <span>Provinsi {group.label}</span>
                         <em>
                           {checkedCount}/{group.items.length}
                         </em>
@@ -766,8 +773,253 @@ export function VideoWall({
                       })}
                   </div>
                 );
-              })}
-              {grouped.length === 0 && (
+              })()}
+
+              {explorer.nasional && (() => {
+                const nat = explorer.nasional;
+                const natOpen = searching || Boolean(openGroups[nat.id]);
+                const natChecked = nat.items.filter((camera) =>
+                  shownIds.has(camera.id),
+                ).length;
+                const natAll =
+                  natChecked === nat.items.length && nat.items.length > 0;
+                const natSome = natChecked > 0 && !natAll;
+                return (
+                  <div key={nat.id} className="ivms-group">
+                    <div className="ivms-group-head">
+                      <button
+                        type="button"
+                        className="ivms-twist"
+                        aria-expanded={natOpen}
+                        aria-label={natOpen ? "Tutup grup" : "Buka grup"}
+                        onClick={() =>
+                          setOpenGroups((prev) => ({
+                            ...prev,
+                            [nat.id]: !natOpen,
+                          }))
+                        }
+                      >
+                        <ChevronDown
+                          size={13}
+                          className={natOpen ? "" : "is-closed"}
+                        />
+                      </button>
+                      <input
+                        type="checkbox"
+                        className="ivms-check"
+                        checked={natAll}
+                        ref={(el) => {
+                          if (el) el.indeterminate = natSome;
+                        }}
+                        onChange={() => toggleGroup(nat.id)}
+                        aria-label={`Tampilkan semua ${nat.label}`}
+                      />
+                      <button
+                        type="button"
+                        className="ivms-group-label"
+                        onClick={() =>
+                          setOpenGroups((prev) => ({
+                            ...prev,
+                            [nat.id]: !natOpen,
+                          }))
+                        }
+                        onDoubleClick={() => fillGroup(nat.id)}
+                      >
+                        <Folder size={13} />
+                        <span>{nat.label}</span>
+                        <em>
+                          {natChecked}/{nat.items.length}
+                        </em>
+                      </button>
+                    </div>
+                    {natOpen &&
+                      nat.provinces.map((group) => {
+                        const open =
+                          searching || Boolean(openGroups[group.id]);
+                        const checkedCount = group.items.filter((camera) =>
+                          shownIds.has(camera.id),
+                        ).length;
+                        const allOn =
+                          checkedCount === group.items.length &&
+                          group.items.length > 0;
+                        const someOn = checkedCount > 0 && !allOn;
+                        return (
+                          <div key={group.id} className="ivms-sub-group">
+                            <div className="ivms-group-head ivms-sub-head">
+                              <button
+                                type="button"
+                                className="ivms-twist"
+                                aria-expanded={open}
+                                aria-label={open ? "Tutup grup" : "Buka grup"}
+                                onClick={() =>
+                                  setOpenGroups((prev) => ({
+                                    ...prev,
+                                    [group.id]: !open,
+                                  }))
+                                }
+                              >
+                                <ChevronDown
+                                  size={12}
+                                  className={open ? "" : "is-closed"}
+                                />
+                              </button>
+                              <input
+                                type="checkbox"
+                                className="ivms-check"
+                                checked={allOn}
+                                ref={(el) => {
+                                  if (el) el.indeterminate = someOn;
+                                }}
+                                onChange={() => toggleGroup(group.id)}
+                                aria-label={`Tampilkan semua ${group.label}`}
+                              />
+                              <button
+                                type="button"
+                                className="ivms-group-label"
+                                onClick={() =>
+                                  setOpenGroups((prev) => ({
+                                    ...prev,
+                                    [group.id]: !open,
+                                  }))
+                                }
+                                onDoubleClick={() => fillGroup(group.id)}
+                              >
+                                <Folder size={12} />
+                                <span>{group.label}</span>
+                                <em>
+                                  {checkedCount}/{group.items.length}
+                                </em>
+                              </button>
+                            </div>
+                            {open &&
+                              group.cities.map((city) => {
+                                const cityOpen =
+                                  searching ||
+                                  group.cities.length === 1 ||
+                                  Boolean(openGroups[city.id]);
+                                const cityChecked = city.items.filter(
+                                  (camera) => shownIds.has(camera.id),
+                                ).length;
+                                const cityAll =
+                                  cityChecked === city.items.length &&
+                                  city.items.length > 0;
+                                const citySome =
+                                  cityChecked > 0 && !cityAll;
+                                return (
+                                  <div
+                                    key={city.id}
+                                    className="ivms-city ivms-sub-city"
+                                  >
+                                    <div className="ivms-group-head ivms-city-head">
+                                      <button
+                                        type="button"
+                                        className="ivms-twist"
+                                        aria-expanded={cityOpen}
+                                        onClick={() =>
+                                          setOpenGroups((prev) => ({
+                                            ...prev,
+                                            [city.id]: !cityOpen,
+                                          }))
+                                        }
+                                      >
+                                        <ChevronDown
+                                          size={12}
+                                          className={cityOpen ? "" : "is-closed"}
+                                        />
+                                      </button>
+                                      <input
+                                        type="checkbox"
+                                        className="ivms-check"
+                                        checked={cityAll}
+                                        ref={(el) => {
+                                          if (el) el.indeterminate = citySome;
+                                        }}
+                                        onChange={() => toggleGroup(city.id)}
+                                        aria-label={`Tampilkan semua ${city.label}`}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="ivms-group-label"
+                                        onClick={() =>
+                                          setOpenGroups((prev) => ({
+                                            ...prev,
+                                            [city.id]: !cityOpen,
+                                          }))
+                                        }
+                                        onDoubleClick={() => fillGroup(city.id)}
+                                      >
+                                        <span>{city.label}</span>
+                                        <em>
+                                          {cityChecked}/{city.items.length}
+                                        </em>
+                                      </button>
+                                    </div>
+                                    {cityOpen &&
+                                      city.items.map((camera) => {
+                                        const onWall = shownIds.has(camera.id);
+                                        const live = liveIds.has(camera.id);
+                                        const aiOn = aiIds.includes(camera.id);
+                                        return (
+                                          <div
+                                            key={camera.id}
+                                            className={`ivms-cam ${onWall ? "is-on" : ""} ${live ? "is-live" : ""} ${aiOn ? "is-ai" : ""} ${camera.id === activeId ? "is-playing" : ""}`}
+                                            draggable
+                                            onDragStart={(event) => {
+                                              event.dataTransfer.setData(
+                                                CAM_MIME,
+                                                String(camera.id),
+                                              );
+                                              event.dataTransfer.effectAllowed =
+                                                "copy";
+                                            }}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              className="ivms-check"
+                                              data-testid={`cam-check-${camera.id}`}
+                                              checked={onWall}
+                                              onChange={(event) =>
+                                                setCameraVisible(
+                                                  camera.id,
+                                                  event.target.checked,
+                                                )
+                                              }
+                                              aria-label={`Tampilkan ${camera.name}`}
+                                            />
+                                            <button
+                                              type="button"
+                                              className="ivms-cam-name"
+                                              onClick={() =>
+                                                focusCamera(camera.id)
+                                              }
+                                            >
+                                              <Video size={12} />
+                                              <span>{camera.name}</span>
+                                            </button>
+                                            <i
+                                              className={
+                                                aiOn
+                                                  ? "ai"
+                                                  : live
+                                                    ? "live"
+                                                    : onWall
+                                                      ? "queued"
+                                                      : ""
+                                              }
+                                            />
+                                          </div>
+                                        );
+                                      })}
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        );
+                      })}
+                  </div>
+                );
+              })()}
+              {!explorer.banten && !explorer.nasional && (
                 <p className="ivms-empty-tree">Kamera tidak ditemukan.</p>
               )}
             </div>

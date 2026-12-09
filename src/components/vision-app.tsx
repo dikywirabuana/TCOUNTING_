@@ -46,7 +46,7 @@ import { VisionPipeline } from "@/lib/vision/pipeline";
 import { TrafficSim } from "@/lib/vision/simulate";
 import { useVision } from "@/lib/vision/store";
 import { readWallUi, writeWallUi, type AppView } from "@/lib/vision/wall-ui";
-import { cameraMatchesQuery, groupCamerasByProvince } from "@/lib/vision/regions";
+import { cameraMatchesQuery, groupCamerasForExplorer } from "@/lib/vision/regions";
 import { VideoWall } from "@/components/video-wall";
 import { AccessGate, AccountPanel, TrialChip, useAppAccess } from "@/components/access-gate";
 import { Link } from "@/lib/router";
@@ -136,11 +136,11 @@ function DashboardHome({
 }) {
   const [query, setQuery] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    jabar: true,
     banten: true,
+    nasional: false,
   });
   const filtered = cameras.filter((camera) => cameraMatchesQuery(camera, query));
-  const grouped = groupCamerasByProvince(filtered);
+  const explorer = groupCamerasForExplorer(filtered);
   const searching = query.trim().length > 0;
   const cameraTotal = (camera: Camera) =>
     Object.values(countsMap[String(camera.id)] ?? {}).reduce(
@@ -223,13 +223,14 @@ function DashboardHome({
             />
           </label>
           <div className="dash-tree-label">
-            Explorer provinsi
+            Banten &amp; CCTV Nasional
             <small>
               {filtered.length}/{cameras.length}
             </small>
           </div>
           <div className="dash-tree" data-testid="dash-tree">
-            {grouped.map((group) => {
+            {explorer.banten && (() => {
+              const group = explorer.banten;
               const open = searching || Boolean(openGroups[group.id]);
               return (
                 <div key={group.id} className="dash-group">
@@ -249,7 +250,7 @@ function DashboardHome({
                       className={open ? "" : "is-closed"}
                     />
                     <Folder size={13} />
-                    <span>{group.label}</span>
+                    <span>Provinsi {group.label}</span>
                     <em>{group.items.length}</em>
                   </button>
                   {open &&
@@ -318,8 +319,135 @@ function DashboardHome({
                     })}
                 </div>
               );
-            })}
-            {grouped.length === 0 && (
+            })()}
+
+            {explorer.nasional && (() => {
+              const nat = explorer.nasional;
+              const natOpen = searching || Boolean(openGroups[nat.id]);
+              return (
+                <div key={nat.id} className="dash-group">
+                  <button
+                    type="button"
+                    className="dash-group-head"
+                    aria-expanded={natOpen}
+                    onClick={() =>
+                      setOpenGroups((prev) => ({
+                        ...prev,
+                        [nat.id]: !natOpen,
+                      }))
+                    }
+                  >
+                    <ChevronDown
+                      size={12}
+                      className={natOpen ? "" : "is-closed"}
+                    />
+                    <Folder size={13} />
+                    <span>{nat.label}</span>
+                    <em>{nat.items.length}</em>
+                  </button>
+                  {natOpen &&
+                    nat.provinces.map((group) => {
+                      const provOpen =
+                        searching || Boolean(openGroups[group.id]);
+                      return (
+                        <div key={group.id} className="dash-sub-group">
+                          <button
+                            type="button"
+                            className="dash-sub-head"
+                            aria-expanded={provOpen}
+                            onClick={() =>
+                              setOpenGroups((prev) => ({
+                                ...prev,
+                                [group.id]: !provOpen,
+                              }))
+                            }
+                          >
+                            <ChevronDown
+                              size={11}
+                              className={provOpen ? "" : "is-closed"}
+                            />
+                            <Folder size={12} />
+                            <span>{group.label}</span>
+                            <em>{group.items.length}</em>
+                          </button>
+                          {provOpen &&
+                            group.cities.map((city) => {
+                              const cityOpen =
+                                searching ||
+                                group.cities.length === 1 ||
+                                Boolean(openGroups[city.id]);
+                              return (
+                                <div
+                                  key={city.id}
+                                  className="dash-city dash-sub-city"
+                                >
+                                  <button
+                                    type="button"
+                                    className="dash-city-head"
+                                    aria-expanded={cityOpen}
+                                    onClick={() =>
+                                      setOpenGroups((prev) => ({
+                                        ...prev,
+                                        [city.id]: !cityOpen,
+                                      }))
+                                    }
+                                  >
+                                    <ChevronDown
+                                      size={11}
+                                      className={cityOpen ? "" : "is-closed"}
+                                    />
+                                    <span>{city.label}</span>
+                                    <em>{city.items.length}</em>
+                                  </button>
+                                  {cityOpen &&
+                                    city.items.map((camera) => {
+                                      const count = cameraTotal(camera);
+                                      const live = camera.id === activeId;
+                                      return (
+                                        <div
+                                          key={camera.id}
+                                          className={`dash-cam ${live ? "is-live" : ""}`}
+                                        >
+                                          <button
+                                            type="button"
+                                            className="dash-cam-name"
+                                            onClick={() => onOpen(camera.id)}
+                                          >
+                                            <i
+                                              className={
+                                                live
+                                                  ? "live"
+                                                  : count
+                                                    ? "queued"
+                                                    : ""
+                                              }
+                                            />
+                                            <span>{camera.name}</span>
+                                            <small>{count}</small>
+                                          </button>
+                                          {!camera.builtin && (
+                                            <button
+                                              type="button"
+                                              className="dash-cam-del"
+                                              aria-label={`Hapus ${camera.name}`}
+                                              onClick={() => onDelete(camera.id)}
+                                            >
+                                              <Trash2 size={12} />
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                </div>
+                              );
+                            })}
+                        </div>
+                      );
+                    })}
+                </div>
+              );
+            })()}
+            {!explorer.banten && !explorer.nasional && (
               <p className="dash-empty">Kamera tidak ditemukan.</p>
             )}
           </div>
@@ -330,7 +458,7 @@ function DashboardHome({
             <article>
               <small>Kamera</small>
               <strong>{cameras.length}</strong>
-              <span>{grouped.length} provinsi</span>
+              <span>{(explorer.banten ? 1 : 0) + (explorer.nasional?.provinces.length ?? 0)} provinsi</span>
             </article>
             <article>
               <small>Objek</small>

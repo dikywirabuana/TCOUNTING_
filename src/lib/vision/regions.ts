@@ -1,6 +1,7 @@
 import type { Camera } from "@/lib/vision/types";
 
 export const PROVINCES = [
+  { id: "banten", label: "Banten" },
   { id: "aceh", label: "Aceh" },
   { id: "sumut", label: "Sumatera Utara" },
   { id: "sumbar", label: "Sumatera Barat" },
@@ -13,7 +14,6 @@ export const PROVINCES = [
   { id: "babel", label: "Kep. Bangka Belitung" },
   { id: "dki", label: "DKI Jakarta" },
   { id: "jabar", label: "Jawa Barat" },
-  { id: "banten", label: "Banten" },
   { id: "jateng", label: "Jawa Tengah" },
   { id: "diy", label: "DI Yogyakarta" },
   { id: "jatim", label: "Jawa Timur" },
@@ -81,6 +81,18 @@ export type ProvinceGroup = {
   cities: CityGroup[];
 };
 
+export type NasionalGroup = {
+  id: "nasional";
+  label: string;
+  items: Camera[];
+  provinces: ProvinceGroup[];
+};
+
+export type ExplorerTree = {
+  banten: ProvinceGroup | null;
+  nasional: NasionalGroup | null;
+};
+
 export function provinceLabel(id: ProvinceId | string): string {
   return PROVINCES.find((p) => p.id === id)?.label ?? String(id);
 }
@@ -94,6 +106,7 @@ export function cameraSearchText(camera: Camera): string {
     camera.region,
     province,
     provinceLabel(province),
+    province !== "banten" ? "cctv nasional" : "provinsi banten",
   ]
     .filter(Boolean)
     .join(" ")
@@ -140,4 +153,20 @@ export function groupCamerasByProvince(cameras: Camera[]): ProvinceGroup[] {
       },
     ];
   });
+}
+
+export function groupCamerasForExplorer(cameras: Camera[]): ExplorerTree {
+  const all = groupCamerasByProvince(cameras);
+  const banten = all.find((group) => group.id === "banten") ?? null;
+  const otherProvinces = all.filter((group) => group.id !== "banten");
+  const nasional: NasionalGroup | null =
+    otherProvinces.length > 0
+      ? {
+          id: "nasional",
+          label: "CCTV Nasional",
+          items: otherProvinces.flatMap((group) => group.items),
+          provinces: otherProvinces,
+        }
+      : null;
+  return { banten, nasional };
 }
